@@ -1,0 +1,430 @@
+import { useState, useRef, useEffect } from 'react';
+import { Bot, Send, Mic, RefreshCw, Download, ThumbsUp, ThumbsDown, Copy, Sparkles, Zap, TrendingUp, AlertTriangle, CheckCircle, Leaf, Droplets, Bug, DollarSign, BarChart2, ChevronRight, Plus, X, Clock, Star } from 'lucide-react';
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, ComposedChart, Legend } from 'recharts';
+import { PageHeader, StatCard, Button, Badge, DataCard, Tabs, ProgressBar, AlertBanner, Modal, LiveBadge } from '../components/ui/index.jsx';
+import { useToast } from '../context/ToastContext';
+
+const QUICK_PROMPTS = [
+  { icon: '🌾', text: 'What crops should I plant this season based on my soil data?', category: 'planting' },
+  { icon: '💧', text: 'How can I optimize water usage across all my fields?', category: 'irrigation' },
+  { icon: '🐛', text: 'I have aphids on Field X. What\'s the best treatment?', category: 'pest' },
+  { icon: '💰', text: 'What is my most profitable crop this year and why?', category: 'financial' },
+  { icon: '🌡️', text: 'How will next week\'s weather affect my tomato crop?', category: 'weather' },
+  { icon: '🧪', text: 'My soil pH is 5.2. What amendments should I apply?', category: 'soil' },
+  { icon: '📊', text: 'Generate a report of my farm\'s performance this quarter', category: 'analytics' },
+  { icon: '🚜', text: 'Which equipment needs maintenance in the next 30 days?', category: 'equipment' },
+];
+
+const AI_INSIGHTS = [
+  { id: 1, type: 'critical', icon: '🌾', title: 'Harvest Window Alert', message: 'Rice on Field X (4.2ha) is 94% mature. Optimal harvest window opens in 3 days and closes in 10 days. Delay risks 15–20% yield loss.', confidence: 94, action: 'Schedule Harvest', module: 'harvest', impact: 'High' },
+  { id: 2, type: 'warning', icon: '⚗️', title: 'Nitrogen Deficiency Detected', message: 'Soil sensors on Field M show nitrogen at 28ppm — 40% below optimal. Recommend 45kg/ha urea application before next irrigation cycle.', confidence: 89, action: 'View Soil Data', module: 'soil', impact: 'Medium' },
+  { id: 3, type: 'warning', icon: '🐛', title: 'Pest Pressure Rising', message: 'Aphid population on Field K has tripled in 5 days. Historical data suggests outbreak in 4–6 days if untreated. Spray window: tomorrow 6–9 AM.', confidence: 87, action: 'Log Treatment', module: 'pest', impact: 'High' },
+  { id: 4, type: 'info', icon: '💧', title: 'Irrigation Optimization', message: 'Field Z is using 22% more water than optimal for current growth stage. Reducing drip timer from 6h to 4.5h would save ~380L/day without yield impact.', confidence: 83, action: 'Update Schedule', module: 'water', impact: 'Low' },
+  { id: 5, type: 'success', icon: '📈', title: 'Revenue Opportunity', message: 'Tomato prices in Lagos market are 34% above seasonal average this week. Your harvest timing aligns with peak demand. Projected revenue uplift: +$2,100.', confidence: 78, action: 'View Marketplace', module: 'market', impact: 'High' },
+  { id: 6, type: 'info', icon: '🌧️', title: 'Rain Planning Alert', message: 'Heavy rainfall forecast Tuesday–Wednesday. Postpone fertilizer application on Field M by 3 days. Pre-harvest drainage check recommended for Field X.', confidence: 91, action: 'View Weather', module: 'weather', impact: 'Medium' },
+];
+
+const MOCK_CHAT = [
+  {
+    role: 'assistant',
+    content: `Hello! I'm Agrifuture AI — your intelligent farm advisor powered by agricultural AI. I have full visibility into your **24 fields**, **financial data**, **weather patterns**, **soil readings**, and **crop history**.\n\nI can help you with:\n• 🌱 Crop planning & rotation recommendations\n• 💧 Irrigation optimization\n• 🐛 Pest & disease diagnosis\n• 💰 Market timing & revenue analysis\n• 🧪 Soil amendment prescriptions\n• 📊 Farm performance insights\n\nWhat would you like to know about your farm today?`,
+    timestamp: new Date(Date.now() - 120000).toISOString(),
+    sources: [],
+  }
+];
+
+const SUGGESTIONS_AFTER = [
+  'Tell me more about the nitrogen deficiency',
+  'What\'s the recommended fertilizer rate?',
+  'Show me field M\'s soil history',
+  'Can I apply this during the rain forecast?',
+];
+
+export default function AIAdvisorPage() {
+  const toast = useToast();
+  const [tab, setTab] = useState('chat');
+  const [messages, setMessages] = useState(MOCK_CHAT);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [insights, setInsights] = useState(AI_INSIGHTS);
+  const [dismissed, setDismissed] = useState([]);
+  const [feedbackGiven, setFeedbackGiven] = useState({});
+  const [chatHistory, setChatHistory] = useState([
+    { id: 1, title: 'Rice harvest timing analysis', date: '2 days ago', messages: 8 },
+    { id: 2, title: 'Field M nitrogen deficiency', date: '4 days ago', messages: 14 },
+    { id: 3, title: 'Q3 revenue optimization', date: '1 week ago', messages: 6 },
+    { id: 4, title: 'Aphid treatment protocol', date: '2 weeks ago', messages: 11 },
+  ]);
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+  const sendMessage = async (text = input) => {
+    if (!text.trim() || loading) return;
+    const userMsg = { role: 'user', content: text, timestamp: new Date().toISOString() };
+    setMessages(p => [...p, userMsg]);
+    setInput('');
+    setLoading(true);
+
+    // Simulate AI response
+    await new Promise(r => setTimeout(r, 1400 + Math.random() * 600));
+
+    const responses = {
+      'crop': `Based on your **Field M soil profile** (pH 6.2, loam, moderate organic matter) and current season (Oct–Nov), I recommend:\n\n**Top 3 Crops for This Season:**\n\n1. 🌾 **Maize (Hybrid)** — 92% suitability\n   • Expected yield: 4–5 tonnes/ha\n   • Revenue: $680–$850/ha\n   • Days to harvest: 90–120\n\n2. 🥬 **Cabbage (F1)** — 88% suitability\n   • Expected yield: 25–35 tonnes/ha\n   • Revenue: $1,200–$1,600/ha\n   • Days to harvest: 70–85\n\n3. 🌶️ **Chilli Pepper** — 84% suitability\n   • Expected yield: 8–12 tonnes/ha\n   • Revenue: $2,100–$2,800/ha\n   • Days to harvest: 100–130\n\n**Recommendation:** Cabbage offers the best cash flow cycle this season given current market prices in Lagos (+28% above average). Consider splitting Field M between cabbage (60%) and chilli (40%) for risk diversification.`,
+      'water': `Analyzing your irrigation data across all fields...\n\n**Current Water Usage:** 8,240L/day\n**Optimal Target:** 6,820L/day\n**Potential Savings: 1,420L/day (17%)**\n\n**Optimization Recommendations:**\n\n• **Field Z (critical):** Reduce from 6h → 4.5h drip. Soil moisture at 74% — above saturation point. Saves 380L/day.\n• **Field X (rice):** Current 1,240L/day is optimal for tillering stage. No change needed.\n• **Field M:** Switch irrigation to early morning (5–7 AM) to reduce evaporation losses by ~12%.\n• **Field K (chilli):** Increase to 3 irrigations/week — currently showing mild water stress (SM: 42%).\n\nImplementing these changes would reduce your monthly water bill by approximately $180.`,
+      'aphid': `**Aphid Management Protocol for Field X:**\n\n**Current Status:** Medium severity — estimated 850 aphids per plant tip (threshold: 500)\n\n**Immediate Actions:**\n\n1. **Chemical Control (Recommended)**\n   • Imidacloprid 200SL @ 0.5ml/L\n   • Spray 200L/ha in the early morning (6–9 AM)\n   • Re-apply in 7 days if >30% aphids survive\n   • Pre-harvest interval: 14 days\n\n2. **Biological Control (Supplementary)**\n   • Release Aphidius colemani parasitoids (available from AgroChemicals Ltd)\n   • Introduce ladybird beetles — naturally present in neighboring areas\n\n3. **Cultural Controls**\n   • Remove heavily infested plant tips\n   • Avoid excessive nitrogen — it promotes soft growth aphids prefer\n\n**Spray Window:** Tomorrow morning (6–9 AM) is ideal. Wind: 8 km/h SW, humidity 62%, temp 26°C — all within safe parameters.\n\n**Cost Estimate:** ₦4,200 for chemical treatment on 4.2ha`,
+      default: `I've analyzed your farm data to provide this recommendation.\n\nBased on your current farm status:\n\n**Key Observations:**\n• 24 fields across 6 active crops\n• Current harvest forecast: 1,456 kg this season\n• Financial position: Net profit margin of 63.5%\n• 4 active alerts requiring attention\n\n**My Top Recommendations:**\n\n1. **Prioritize Field X harvest** — rice is 94% mature, 10-day window\n2. **Apply nitrogen to Field M** — 45kg/ha urea recommended\n3. **Reduce Field Z irrigation** — currently 22% over-watered\n4. **Spray Field K for aphids** — before population doubles in 4 days\n\nWould you like me to dive deeper into any of these areas? I can generate a detailed action plan for each.`
+    };
+
+    const lc = text.toLowerCase();
+    const reply = lc.includes('crop') || lc.includes('plant') || lc.includes('season') ? responses.crop
+      : lc.includes('water') || lc.includes('irrigat') ? responses.water
+      : lc.includes('aphid') || lc.includes('pest') || lc.includes('insect') ? responses.aphid
+      : responses.default;
+
+    setMessages(p => [...p, {
+      role: 'assistant',
+      content: reply,
+      timestamp: new Date().toISOString(),
+      sources: ['Field sensors', 'Weather API', 'Historical yields', 'Market data'],
+      suggestions: SUGGESTIONS_AFTER.slice(0, 2 + Math.floor(Math.random() * 2)),
+    }]);
+    setLoading(false);
+  };
+
+  const formatMessage = (content) => {
+    return content.split('\n').map((line, i) => {
+      if (line.startsWith('**') && line.endsWith('**')) return <p key={i} className="font-extrabold text-[rgb(var(--c-text))] mt-2 mb-1">{line.replace(/\*\*/g, '')}</p>;
+      if (line.startsWith('• ')) return <p key={i} className="flex items-start gap-2 text-[rgb(var(--c-muted))] my-0.5 pl-2"><span className="text-green-500 shrink-0 mt-0.5">•</span><span dangerouslySetInnerHTML={{ __html: line.slice(2).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>') }} /></p>;
+      if (line.startsWith('#')) return <p key={i} className="font-bold text-[rgb(var(--c-text))] text-sm mt-3 mb-1">{line.replace(/^#+\s/, '')}</p>;
+      if (!line.trim()) return <div key={i} className="h-1" />;
+      return <p key={i} className="text-sm text-[rgb(var(--c-text))] leading-relaxed" dangerouslySetInnerHTML={{ __html: line.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>') }} />;
+    });
+  };
+
+  const INSIGHT_COLORS = { critical: 'red', warning: 'amber', info: 'blue', success: 'green' };
+  const INSIGHT_BG = { critical: 'bg-red-50 dark:bg-red-900/10 border-red-200', warning: 'bg-amber-50 dark:bg-amber-900/10 border-amber-200', info: 'bg-blue-50 dark:bg-blue-900/10 border-blue-200', success: 'bg-green-50 dark:bg-green-900/10 border-green-200' };
+
+  return (
+    <div className="p-4 lg:p-6">
+      <PageHeader
+        title="AI Farm Advisor"
+        subtitle="Intelligent recommendations powered by your farm data, weather, market prices, and agricultural AI"
+        actions={<>
+          <LiveBadge label="AI Online" color="green" />
+          <Button variant="secondary" size="sm" icon={<Download className="w-4 h-4" />} onClick={() => toast.success('Chat exported!')}>Export Chat</Button>
+          <Button icon={<Plus className="w-4 h-4" />} onClick={() => { setMessages(MOCK_CHAT); toast.success('New conversation started!'); }}>New Chat</Button>
+        </>}
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <StatCard label="Insights Generated" value="247" subtitle="This season" color="green" />
+        <StatCard label="Accuracy Rate" value="91%" subtitle="Validated predictions" color="blue" />
+        <StatCard label="Yield Improvement" value="+18%" subtitle="AI-guided farms" color="purple" />
+        <StatCard label="Active Alerts" value={insights.filter(i => !dismissed.includes(i.id)).length} color="amber" />
+      </div>
+
+      <div className="mb-4">
+        <Tabs tabs={[{ value: 'chat', label: '💬 AI Chat' }, { value: 'insights', label: '🧠 Smart Insights', count: insights.filter(i => !dismissed.includes(i.id)).length }, { value: 'history', label: '📚 History' }, { value: 'models', label: '🤖 AI Models' }, { value: 'automation', label: '⚡ Automation' }, { value: 'predictions', label: '🔮 Predictions' }]} active={tab} onChange={setTab} variant="underline" />
+      </div>
+
+      {/* AI CHAT */}
+      {tab === 'chat' && (
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 h-[70vh]">
+          {/* Quick prompts sidebar */}
+          <div className="hidden lg:flex flex-col gap-2">
+            <p className="text-[10px] font-extrabold text-[rgb(var(--c-muted))] uppercase tracking-wider mb-1">Quick Prompts</p>
+            {QUICK_PROMPTS.map((p, i) => (
+              <button key={i} onClick={() => sendMessage(p.text)}
+                className="text-left p-2.5 bg-[rgb(var(--c-surface))] border border-[rgb(var(--c-border))] rounded-xl hover:border-green-300 hover:shadow-sm transition text-xs text-[rgb(var(--c-muted))] hover:text-[rgb(var(--c-text))]">
+                <span className="text-base">{p.icon}</span>
+                <span className="block mt-1 line-clamp-2">{p.text}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Chat area */}
+          <div className="lg:col-span-3 flex flex-col bg-[rgb(var(--c-surface))] border border-[rgb(var(--c-border))] rounded-2xl overflow-hidden">
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-0">
+              {messages.map((msg, i) => (
+                <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${msg.role === 'user' ? 'bg-green-600 text-white' : 'bg-gradient-to-br from-purple-500 to-blue-600 text-white'}`}>
+                    {msg.role === 'user' ? '👤' : <Bot className="w-4 h-4" />}
+                  </div>
+                  <div className={`max-w-[78%] ${msg.role === 'user' ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
+                    <div className={`px-4 py-3 rounded-2xl ${msg.role === 'user' ? 'bg-green-600 text-white rounded-tr-sm' : 'bg-[rgb(var(--c-bg))] border border-[rgb(var(--c-border))] rounded-tl-sm'}`}>
+                      {msg.role === 'user' ? (
+                        <p className="text-sm">{msg.content}</p>
+                      ) : (
+                        <div className="space-y-0.5">{formatMessage(msg.content)}</div>
+                      )}
+                    </div>
+                    {msg.sources?.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {msg.sources.map(s => <span key={s} className="text-[9px] px-1.5 py-0.5 bg-[rgb(var(--c-border))] text-[rgb(var(--c-muted))] rounded-full">{s}</span>)}
+                      </div>
+                    )}
+                    {msg.suggestions?.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {msg.suggestions.map((s, si) => (
+                          <button key={si} onClick={() => sendMessage(s)} className="text-[10px] px-2.5 py-1 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-400 rounded-full hover:bg-green-100 transition">
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {msg.role === 'assistant' && (
+                      <div className="flex gap-1 mt-1">
+                        <button onClick={() => { navigator.clipboard?.writeText(msg.content); toast.success('Copied!'); }} className="p-1 rounded hover:bg-[rgb(var(--c-bg))] text-[rgb(var(--c-muted))] hover:text-[rgb(var(--c-text))] transition"><Copy className="w-3 h-3" /></button>
+                        {!feedbackGiven[i] ? (
+                          <>
+                            <button onClick={() => { setFeedbackGiven(p => ({ ...p, [i]: 'up' })); toast.success('Thanks for the feedback!'); }} className="p-1 rounded hover:bg-green-50 text-[rgb(var(--c-muted))] hover:text-green-600 transition"><ThumbsUp className="w-3 h-3" /></button>
+                            <button onClick={() => { setFeedbackGiven(p => ({ ...p, [i]: 'down' })); toast.success('Feedback noted — we\'ll improve!'); }} className="p-1 rounded hover:bg-red-50 text-[rgb(var(--c-muted))] hover:text-red-500 transition"><ThumbsDown className="w-3 h-3" /></button>
+                          </>
+                        ) : <span className="text-[10px] text-green-600 font-semibold px-1">{feedbackGiven[i] === 'up' ? '👍' : '👎'}</span>}
+                      </div>
+                    )}
+                    <span className="text-[9px] text-[rgb(var(--c-muted))]">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                </div>
+              ))}
+              {loading && (
+                <div className="flex gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-purple-500 to-blue-600 flex items-center justify-center shrink-0"><Bot className="w-4 h-4 text-white" /></div>
+                  <div className="bg-[rgb(var(--c-bg))] border border-[rgb(var(--c-border))] rounded-2xl rounded-tl-sm px-4 py-3">
+                    <div className="flex items-center gap-1.5">
+                      {[0, 1, 2].map(d => <div key={d} className="w-2 h-2 bg-green-500 rounded-full animate-bounce" style={{ animationDelay: `${d * 0.15}s` }} />)}
+                      <span className="text-xs text-[rgb(var(--c-muted))] ml-1">AI is thinking...</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Input */}
+            <div className="border-t border-[rgb(var(--c-border))] p-3">
+              <div className="flex gap-2 items-end">
+                <div className="flex-1 relative">
+                  <textarea
+                    ref={inputRef}
+                    value={input}
+                    onChange={e => setInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
+                    placeholder="Ask me anything about your farm... (Enter to send, Shift+Enter for new line)"
+                    rows={2}
+                    className="w-full px-4 py-2.5 text-sm bg-[rgb(var(--c-bg))] border border-[rgb(var(--c-border))] rounded-xl resize-none text-[rgb(var(--c-text))] placeholder-[rgb(var(--c-muted))] focus:outline-none focus:ring-2 focus:ring-green-300 focus:border-green-400"
+                  />
+                </div>
+                <button onClick={() => sendMessage()} disabled={!input.trim() || loading}
+                  className="p-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl transition disabled:opacity-40 disabled:cursor-not-allowed shrink-0">
+                  <Send className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {QUICK_PROMPTS.slice(0, 4).map((p, i) => (
+                  <button key={i} onClick={() => sendMessage(p.text)} className="text-[9px] px-2 py-0.5 bg-[rgb(var(--c-bg))] border border-[rgb(var(--c-border))] rounded-full text-[rgb(var(--c-muted))] hover:text-green-600 hover:border-green-300 transition">{p.icon} {p.text.slice(0, 30)}...</button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SMART INSIGHTS */}
+      {tab === 'insights' && (
+        <div className="space-y-3">
+          {insights.filter(i => !dismissed.includes(i.id)).map(insight => (
+            <div key={insight.id} className={`border rounded-2xl p-4 ${INSIGHT_BG[insight.type]}`}>
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 bg-white dark:bg-gray-800 rounded-xl flex items-center justify-center text-2xl shrink-0 shadow-sm">{insight.icon}</div>
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-1">
+                    <p className="font-extrabold text-sm text-[rgb(var(--c-text))]">{insight.title}</p>
+                    <Badge color={INSIGHT_COLORS[insight.type]} size="xs">{insight.type}</Badge>
+                    <Badge color={insight.impact === 'High' ? 'red' : insight.impact === 'Medium' ? 'amber' : 'green'} size="xs">{insight.impact} Impact</Badge>
+                  </div>
+                  <p className="text-xs text-[rgb(var(--c-muted))] leading-relaxed mb-3">{insight.message}</p>
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2 text-xs text-[rgb(var(--c-muted))]">
+                      <span>🎯 AI Confidence:</span>
+                      <ProgressBar value={insight.confidence} max={100} color={insight.confidence >= 85 ? 'green' : 'amber'} height="h-1.5" className="w-20" />
+                      <span className="font-bold">{insight.confidence}%</span>
+                    </div>
+                    <div className="flex gap-2 ml-auto">
+                      <Button size="xs" variant="secondary" onClick={() => { setDismissed(p => [...p, insight.id]); toast.success('Insight dismissed.'); }}>Dismiss</Button>
+                      <Button size="xs" onClick={() => toast.success(`Opening ${insight.module}...`)}>{insight.action} →</Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+          {insights.filter(i => !dismissed.includes(i.id)).length === 0 && (
+            <div className="text-center py-16 bg-[rgb(var(--c-surface))] border border-[rgb(var(--c-border))] rounded-2xl">
+              <p className="text-5xl mb-3">🎉</p>
+              <p className="text-xl font-extrabold text-green-600">All caught up!</p>
+              <p className="text-sm text-[rgb(var(--c-muted))] mt-1">No pending AI insights right now. Check back in a few hours.</p>
+              <Button className="mt-4" variant="secondary" icon={<RefreshCw className="w-4 h-4" />} onClick={() => { setDismissed([]); toast.success('Insights refreshed!'); }}>Refresh Insights</Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* HISTORY */}
+      {tab === 'history' && (
+        <div className="space-y-3">
+          <p className="text-sm font-bold text-[rgb(var(--c-text))]">Recent AI Conversations</p>
+          {chatHistory.map(h => (
+            <div key={h.id} onClick={() => { toast.success(`Loading: ${h.title}`); setTab('chat'); }}
+              className="flex items-center gap-4 p-4 bg-[rgb(var(--c-surface))] border border-[rgb(var(--c-border))] rounded-2xl hover:shadow-md hover:border-green-300 transition cursor-pointer">
+              <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-blue-600 rounded-xl flex items-center justify-center shrink-0">
+                <Bot className="w-5 h-5 text-white" />
+              </div>
+              <div className="flex-1">
+                <p className="font-bold text-sm text-[rgb(var(--c-text))]">{h.title}</p>
+                <p className="text-xs text-[rgb(var(--c-muted))]">{h.date} · {h.messages} messages</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[rgb(var(--c-muted))]" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* AI MODELS TAB - v10 */}
+      {tab === 'models' && (
+        <div className="space-y-5">
+          <AlertBanner type="info" title="🤖 v10 Apex Pro AI Engine" message="Agrifuture v10 uses specialized agricultural AI models fine-tuned on African farming datasets, Nigerian commodity data, and 10M+ field records." dismissible/>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <DataCard title="Active AI Models">
+              <div className="space-y-3">
+                {[
+                  { name:'CropAdvisor-v3', type:'Crop Planning', accuracy:94.2, lastTrained:'Oct 2023', datasets:'48M records', status:'active', description:'Recommends optimal crop rotations, planting dates, variety selection based on soil, weather and market.' },
+                  { name:'YieldPredictor-v2', type:'Yield Forecasting', accuracy:91.8, lastTrained:'Sep 2023', datasets:'28M records', status:'active', description:'Predicts field-level yield up to 12 weeks ahead using NDVI, weather and historical data.' },
+                  { name:'PestPatrol-v4', type:'Pest & Disease', accuracy:97.1, lastTrained:'Oct 2023', datasets:'15M images', status:'active', description:'Image and symptom-based pest/disease identification with treatment recommendations.' },
+                  { name:'PriceOracle-v2', type:'Market Intelligence', accuracy:88.4, lastTrained:'Weekly', datasets:'Real-time feeds', status:'active', description:'Commodity price forecasting for 32 Nigerian and African crops, 7-day ahead predictions.' },
+                  { name:'CarbonCalc-v1', type:'Carbon Accounting', accuracy:95.0, lastTrained:'Aug 2023', datasets:'2.4M farms', status:'beta', description:'Scope 1, 2, 3 farm emissions calculation and sequestration estimation.' },
+                ].map(m => (
+                  <div key={m.name} className={`p-4 rounded-2xl border ${m.status==='active'?'border-green-200 bg-green-50/30 dark:bg-green-900/5':'border-amber-200 bg-amber-50/30 dark:bg-amber-900/5'}`}>
+                    <div className="flex items-start justify-between mb-2">
+                      <div>
+                        <div className="flex items-center gap-2"><p className="font-extrabold text-sm">{m.name}</p><Badge color={m.status==='active'?'green':'amber'} dot size="xs">{m.status}</Badge></div>
+                        <p className="text-[10px] text-[rgb(var(--c-muted))]">{m.type} · Trained: {m.lastTrained} · {m.datasets}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xl font-black text-green-600">{m.accuracy}%</p>
+                        <p className="text-[9px] text-[rgb(var(--c-muted))]">accuracy</p>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-[rgb(var(--c-muted))]">{m.description}</p>
+                  </div>
+                ))}
+              </div>
+            </DataCard>
+            <DataCard title="📊 Model Performance Metrics">
+              <div className="space-y-4">
+                {[['CropAdvisor-v3',94.2,'green'],['PestPatrol-v4',97.1,'green'],['CarbonCalc-v1',95.0,'teal'],['YieldPredictor-v2',91.8,'blue'],['PriceOracle-v2',88.4,'amber']].map(([name,acc,color]) => (
+                  <div key={name}>
+                    <div className="flex justify-between text-xs mb-1"><span className="font-bold">{name}</span><span className="font-extrabold">{acc}%</span></div>
+                    <ProgressBar value={acc} max={100} color={color} height="h-2"/>
+                  </div>
+                ))}
+                <div className="mt-4 p-3 bg-[rgb(var(--c-bg))] rounded-xl text-xs text-[rgb(var(--c-muted))]">
+                  <p className="font-bold mb-1">🔄 Model Update Schedule</p>
+                  <p>CropAdvisor: Monthly re-training · PestPatrol: Weekly image sync · PriceOracle: Daily feed refresh</p>
+                </div>
+              </div>
+            </DataCard>
+          </div>
+        </div>
+      )}
+
+      {/* AUTOMATION TAB - v10 */}
+      {tab === 'automation' && (
+        <div className="space-y-5">
+          <AlertBanner type="info" title="⚡ AI-Driven Farm Automation" message="Set up rules that trigger automatic actions based on AI predictions, sensor readings, or calendar events. No-code automation builder." dismissible/>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[['Active Rules','7','green'],['Triggered Today','3','blue'],['Actions Executed','142 this month','teal'],['Time Saved','4.2 hrs/week','amber']].map(([l,v,c]) => <StatCard key={l} label={l} value={v} color={c}/>)}
+          </div>
+          <DataCard title="⚡ Automation Rules" headerRight={<Button size="xs" icon={<Plus className="w-3 h-3"/>} onClick={() => toast.success('Automation builder opened!')}>New Rule</Button>}>
+            <div className="space-y-3">
+              {[
+                { name:'Auto-Alert: Critical Pest', trigger:'When pest severity = critical', action:'Send Telegram + Email + Create urgent task', active:true, runs:12 },
+                { name:'Auto-Schedule: Irrigation', trigger:'When soil moisture < 35% AND no rain forecast 24h', action:'Add irrigation task to next available slot', active:true, runs:28 },
+                { name:'Auto-Reorder: Low Stock', trigger:'When inventory item falls below reorder point', action:'Create supply order draft for approval', active:true, runs:7 },
+                { name:'Auto-Harvest Alert', trigger:'When crop NDVI maturity > 92% OR days in field > 180', action:'Notify farm manager + create harvest plan draft', active:true, runs:3 },
+                { name:'Price Spike Sell Signal', trigger:'When crop price rises > 8% in 3 days AND stock available', action:'Send sell signal alert to farmer', active:true, runs:5 },
+                { name:'Carbon Credit Auto-Log', trigger:'When cover crop planting confirmed', action:'Log carbon sequestration activity in registry', active:false, runs:0 },
+                { name:'Weather Delay Warning', trigger:'When heavy rain (>20mm) forecast within 24h AND spray task scheduled', action:'Postpone spray task by 2 days automatically', active:true, runs:4 },
+              ].map(rule => (
+                <div key={rule.name} className={`flex items-start gap-4 p-4 rounded-2xl border ${rule.active?'border-green-200 bg-green-50/20 dark:bg-green-900/5':'border-[rgb(var(--c-border))] opacity-60'}`}>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <p className="font-extrabold text-xs">{rule.name}</p>
+                      {rule.active && <Badge color="green" dot size="xs">active</Badge>}
+                    </div>
+                    <p className="text-[10px] text-amber-700 dark:text-amber-400 mb-0.5">🔔 IF: {rule.trigger}</p>
+                    <p className="text-[10px] text-blue-700 dark:text-blue-400">⚡ THEN: {rule.action}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-bold">{rule.runs}×</p>
+                    <p className="text-[9px] text-[rgb(var(--c-muted))]">executed</p>
+                    <button onClick={() => toast.success(rule.active ? 'Rule disabled' : 'Rule enabled')} className="mt-1 text-[10px] text-blue-600 font-bold hover:underline">{rule.active ? 'Disable' : 'Enable'}</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </DataCard>
+        </div>
+      )}
+
+      {/* AI PREDICTIONS TAB - v10 */}
+      {tab === 'predictions' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[['Next 30d Revenue Forecast','$24,600 ± 8%','green'],['Yield Risk Level','Low (84/100)','teal'],['Pest Outbreak Risk','Medium (3 fields)','amber'],['Carbon Balance (Q4)','Net positive','blue']].map(([l,v,c]) => <StatCard key={l} label={l} value={v} color={c}/>)}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <DataCard title="🔮 30-Day Revenue Prediction">
+              <ResponsiveContainer width="100%" height={180}>
+                <ComposedChart data={[
+                  {day:'W1',actual:8400,predicted:8200,lower:7800,upper:8600},{day:'W2',actual:6800,predicted:7100,lower:6600,upper:7600},
+                  {day:'W3',predicted:9200,lower:8400,upper:10000},{day:'W4',predicted:7100,lower:6400,upper:7800},{day:'W5',predicted:8900,lower:8000,upper:9800},
+                ]}>
+                  <XAxis dataKey="day" tick={{fontSize:10,fill:'rgb(var(--c-muted))'}} axisLine={false} tickLine={false}/>
+                  <YAxis tickFormatter={v=>`$${v/1000}k`} tick={{fontSize:10,fill:'rgb(var(--c-muted))'}} axisLine={false} tickLine={false}/>
+                  <Tooltip formatter={(v,n) => [`$${v?.toLocaleString()}`,n]}/>
+                  <Legend iconSize={8} wrapperStyle={{fontSize:10}}/>
+                  <Bar dataKey="actual" name="Actual" fill="#22c55e" radius={[4,4,0,0]} barSize={20}/>
+                  <Line type="monotone" dataKey="predicted" name="AI Forecast" stroke="#3b82f6" strokeWidth={2.5} strokeDasharray="5 3" dot={false}/>
+                </ComposedChart>
+              </ResponsiveContainer>
+              <p className="text-[10px] text-[rgb(var(--c-muted))] mt-2">Model: YieldPredictor-v2 + PriceOracle-v2 · Confidence: 87% · Updated: 2h ago</p>
+            </DataCard>
+            <DataCard title="⚠️ Risk Forecast — Next 30 Days">
+              <div className="space-y-3">
+                {[
+                  { risk:'Aphid outbreak — Field K', probability:68, impact:'Medium', window:'Days 8–14', recommendation:'Proactive scouting recommended. Monitor NDVI.', color:'amber' },
+                  { risk:'Rainfall deficit — Field E', probability:54, impact:'High', window:'Days 5–20', recommendation:'Pre-position drip irrigation equipment. Book water tanker.', color:'red' },
+                  { risk:'Rice price decline', probability:42, impact:'Medium', window:'Days 18–30', recommendation:'Consider selling 60% of rice stock by Day 15.', color:'amber' },
+                  { risk:'Equipment failure — S780', probability:31, impact:'High', window:'Days 12–20', recommendation:'Schedule preventive maintenance before harvest season.', color:'amber' },
+                ].map(r => (
+                  <div key={r.risk} className={`p-3.5 rounded-xl border ${r.color==='red'?'border-red-200 bg-red-50 dark:bg-red-900/10':'border-amber-200 bg-amber-50 dark:bg-amber-900/10'}`}>
+                    <div className="flex items-start justify-between mb-1.5">
+                      <p className="font-extrabold text-xs">{r.risk}</p>
+                      <Badge color={r.color} size="xs">{r.probability}% prob.</Badge>
+                    </div>
+                    <p className="text-[9px] text-[rgb(var(--c-muted))] mb-1">⏱ {r.window} · Impact: {r.impact}</p>
+                    <p className="text-[10px] font-bold text-[rgb(var(--c-text))]">💡 {r.recommendation}</p>
+                  </div>
+                ))}
+              </div>
+            </DataCard>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
