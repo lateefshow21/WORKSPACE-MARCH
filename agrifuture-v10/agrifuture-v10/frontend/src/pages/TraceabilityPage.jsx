@@ -1,0 +1,381 @@
+import { useState } from 'react';
+import { Plus, QrCode, Search, Eye, Trash2, Package, AlertTriangle, Globe, CheckCircle } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { PageHeader, StatCard, Modal, FormField, Input, Select, Textarea, Button, Badge, ConfirmDialog, Tabs, ProgressBar, DataCard, AlertBanner, EmptyState, SearchInput } from '../components/ui/index.jsx';
+import { useToast } from '../context/ToastContext';
+
+const STATUS_COLORS = { active:'green', sold:'blue', recalled:'red', expired:'amber' };
+const EVENT_ICONS = { harvested:'🌾', processed:'⚙️', graded:'📋', packed:'📦', stored:'🏭', transported:'🚚', sold:'💰', delivered:'✅', recalled:'🚨' };
+const COLORS = ['#22c55e','#f59e0b','#3b82f6','#ef4444','#8b5cf6'];
+
+const mockBatches = [
+  { _id:'t1', batchId:'BATCH-L8K2M-A1B2C3', product:'Rice', variety:'IR64 Parboiled', grade:'Grade A', quantity:2400, unit:'kg', fieldName:'Field X', harvestDate:'2023-10-05', processingDate:'2023-10-07', certifications:['GAP Certified','Pesticide-Free'], status:'active', buyer:'Shoprite Nigeria', saleDate:'2023-10-12', salePrice:1152, qualityGrade:'A', moistureContent:13.2, events:[{eventType:'harvested',date:'2023-10-05',location:'Field X',actor:'James Okafor'},{eventType:'processed',date:'2023-10-07',location:'Processing Unit',actor:'Processing Team'},{eventType:'graded',date:'2023-10-08',location:'QC Lab',actor:'Sarah Adeyemi'},{eventType:'packed',date:'2023-10-09',location:'Packing Hall',actor:'Packing Team'},{eventType:'transported',date:'2023-10-11',location:'Farm to Lagos',actor:'Speedy Logistics'}], blockchain:{hash:'0x7f3a...e42b',network:'Ethereum',verified:true} },
+  { _id:'t2', batchId:'BATCH-M9N3P-D4E5F6', product:'Tomato', variety:'Roma F1', grade:'Grade B', quantity:18, unit:'crate', fieldName:'Field Z', harvestDate:'2023-10-08', certifications:['GAP Certified'], status:'sold', buyer:'Mile 12 Market', saleDate:'2023-10-10', salePrice:75600, qualityGrade:'B', moistureContent:94.1, events:[{eventType:'harvested',date:'2023-10-08',location:'Field Z',actor:'Grace Obi'},{eventType:'graded',date:'2023-10-08',location:'Farm',actor:'Sarah Adeyemi'},{eventType:'sold',date:'2023-10-10',location:'Mile 12 Market',actor:'James Okafor'}], blockchain:{hash:'0x4c2d...91af',network:'Ethereum',verified:true} },
+  { _id:'t3', batchId:'BATCH-Q1R5S-G7H8I9', product:'Maize', variety:'Hybrid Yellow', grade:'Grade A', quantity:1800, unit:'kg', fieldName:'Field M', harvestDate:'2023-10-01', processingDate:'2023-10-03', certifications:['GAP Certified'], status:'active', qualityGrade:'A', moistureContent:12.8, events:[{eventType:'harvested',date:'2023-10-01',location:'Field M',actor:'John Eze'},{eventType:'processed',date:'2023-10-03',location:'Drying Floor',actor:'Processing Team'},{eventType:'stored',date:'2023-10-04',location:'Warehouse B',actor:'Store Manager'}], blockchain:{hash:null,network:null,verified:false} },
+];
+
+const DEFAULT_FORM = { product:'', variety:'', grade:'Grade A', quantity:'', unit:'kg', fieldName:'', harvestDate:'', processingDate:'', qualityGrade:'A', moistureContent:'', notes:'' };
+
+export default function TraceabilityPage() {
+  const [batches, setBatches] = useState(mockBatches);
+  const [tab, setTab] = useState('dashboard');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [recallOpen, setRecallOpen] = useState(false);
+  const [scanValue, setScanValue] = useState('');
+  const [scanResult, setScanResult] = useState(null);
+  const [form, setForm] = useState(DEFAULT_FORM);
+  const [saving, setSaving] = useState(false);
+  const { toast } = useToast();
+
+  const setF = (k, v) => setForm(p => ({ ...p, [k]: v }));
+
+  const filtered = batches.filter(b => !search || b.batchId?.toLowerCase().includes(search.toLowerCase()) || b.product?.toLowerCase().includes(search.toLowerCase()) || (b.buyer||'').toLowerCase().includes(search.toLowerCase()));
+
+  const handleCreate = async () => {
+    setSaving(true);
+    await new Promise(r => setTimeout(r, 700));
+    const ts = Date.now().toString(36).toUpperCase().slice(-5);
+    const rd = Math.random().toString(36).toUpperCase().slice(2, 8);
+    const batchId = `BATCH-${ts}-${rd}`;
+    const newBatch = { ...form, _id: Date.now().toString(), batchId, status:'active', events:[{ eventType:'harvested', date: form.harvestDate || new Date().toISOString().slice(0,10), location: form.fieldName, actor:'Farm Manager' }], blockchain:{ hash:null, network:null, verified:false } };
+    setBatches(p => [newBatch, ...p]);
+    setCreateOpen(false);
+    setForm(DEFAULT_FORM);
+    toast.success(`Batch ${batchId} registered!`);
+    setSaving(false);
+  };
+
+  const handleScan = () => {
+    const found = batches.find(b => b.batchId === scanValue);
+    if (found) { setScanResult(found); toast.success('Batch found!'); }
+    else { setScanResult(null); toast.error('Batch not found'); }
+  };
+
+  const handleRecall = async () => {
+    setSaving(true);
+    await new Promise(r => setTimeout(r, 500));
+    setBatches(p => p.map(b => b._id === selected._id ? { ...b, status:'recalled', events:[...(b.events||[]), { eventType:'recalled', date: new Date().toISOString().slice(0,10), actor:'Farm Manager' }] } : b));
+    setRecallOpen(false);
+    toast.error(`Batch ${selected.batchId} recalled!`);
+    setSaving(false);
+  };
+
+  const recordOnChain = (id) => {
+    setBatches(p => p.map(b => b._id === id ? { ...b, blockchain:{ hash:`0x${Math.random().toString(16).slice(2,12)}...${Math.random().toString(16).slice(2,6)}`, network:'Ethereum', verified:true } } : b));
+    toast.success('Batch recorded on blockchain!');
+  };
+
+  const stats = { active: batches.filter(b => b.status==='active').length, sold: batches.filter(b => b.status==='sold').length, recalled: batches.filter(b => b.status==='recalled').length, verified: batches.filter(b => b.blockchain?.verified).length };
+  const productData = ['Rice','Maize','Tomato','Chilli','Cassava'].map(p => ({ product:p, count: batches.filter(b => b.product===p).length })).filter(x => x.count > 0);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Traceability" subtitle="v9.0 Nexus — Farm-to-fork batch tracking, QR codes and blockchain verification" badge={{ label:'v9', color:'purple' }}
+        actions={<div className="flex gap-2"><Button variant="secondary" icon={<QrCode className="w-4 h-4"/>} onClick={() => setQrOpen(true)}>Scan QR</Button><Button icon={<Plus className="w-4 h-4"/>} onClick={() => setCreateOpen(true)}>New Batch</Button></div>}
+      />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[['Active Batches', stats.active,'green'],['Sold', stats.sold,'blue'],['Recalled', stats.recalled,'red'],['Blockchain Verified', stats.verified,'purple']].map(([l,v,c]) => <StatCard key={l} label={l} value={v} color={c}/>)}
+      </div>
+      <Tabs tabs={[{value:'dashboard',label:'Dashboard'},{value:'batches',label:'Batch Registry',count:filtered.length},{value:'timeline',label:'Supply Chain'},{value:'qc',label:'Quality Control'},{value:'blockchain',label:'Blockchain'},{value:'analytics',label:'Analytics'}]} active={tab} onChange={setTab} variant="underline"/>
+
+      {tab === 'dashboard' && (
+        <div className="space-y-5">
+          {stats.recalled > 0 && <AlertBanner type="error" title="Batch Recalled" message="One or more batches have been recalled. Review immediately." dismissible/>}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <DataCard title="Recent Batches">
+              <div className="space-y-3">
+                {batches.slice(0,4).map(b => (
+                  <div key={b._id} className={`p-3.5 rounded-xl border ${b.status==='recalled'?'border-red-200 bg-red-50 dark:bg-red-900/10':'border-[rgb(var(--c-border))] bg-[rgb(var(--c-bg))]'}`}>
+                    <div className="flex items-start justify-between mb-1.5">
+                      <div><p className="font-extrabold text-xs">{b.product} — {b.variety}</p><p className="text-[10px] font-mono text-blue-600">{b.batchId}</p></div>
+                      <div className="flex gap-1"><Badge color={STATUS_COLORS[b.status]||'gray'} dot size="xs">{b.status}</Badge>{b.blockchain?.verified && <Badge color="purple" size="xs">⛓</Badge>}</div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[9px] text-[rgb(var(--c-muted))]">
+                      <span>📦 {b.quantity} {b.unit}</span><span>📍 {b.fieldName}</span><span>🌾 {b.harvestDate}</span>{b.buyer&&<span>🏢 {b.buyer}</span>}
+                    </div>
+                    <div className="flex gap-2 mt-2">
+                      <button onClick={() => { setSelected(b); setDetailOpen(true); }} className="text-[10px] text-blue-600 font-bold hover:underline">View</button>
+                      {b.status==='active' && <button onClick={() => { setSelected(b); setRecallOpen(true); }} className="text-[10px] text-red-500 font-bold hover:underline ml-auto">Recall</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </DataCard>
+            <DataCard title="Product Distribution">
+              <div className="flex items-center gap-4">
+                <ResponsiveContainer width="55%" height={180}>
+                  <PieChart><Pie data={productData} cx="50%" cy="50%" innerRadius={40} outerRadius={70} dataKey="count" paddingAngle={2}>{productData.map((_,i) => <Cell key={i} fill={COLORS[i%COLORS.length]}/>)}</Pie><Tooltip/></PieChart>
+                </ResponsiveContainer>
+                <div className="space-y-2">
+                  {productData.map((d,i) => (
+                    <div key={d.product} className="flex items-center gap-2 text-xs">
+                      <div className="w-2.5 h-2.5 rounded-sm shrink-0" style={{backgroundColor:COLORS[i%COLORS.length]}}/>
+                      <span className="text-[rgb(var(--c-muted))]">{d.product}</span>
+                      <span className="font-bold ml-auto">{d.count}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </DataCard>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[{icon:'📦',label:'Total Volume',value:'4,218 kg + 18 crates'},{icon:'💰',label:'Batch Revenue',value:'$76,752'},{icon:'✅',label:'GAP Certified',value:'100%'},{icon:'⛓',label:'On Blockchain',value:`${batches.length} batches`}].map(s => (
+              <div key={s.label} className="bg-[rgb(var(--c-surface))] border border-[rgb(var(--c-border))] rounded-2xl p-4 text-center">
+                <p className="text-3xl mb-1">{s.icon}</p><p className="text-sm font-extrabold text-[rgb(var(--c-text))]">{s.value}</p>
+                <p className="text-[10px] text-[rgb(var(--c-muted))] uppercase font-bold mt-0.5">{s.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'batches' && (
+        <div className="space-y-4">
+          <SearchInput value={search} onChange={setSearch} placeholder="Search batch ID, product, buyer..."/>
+          <div className="overflow-x-auto rounded-2xl border border-[rgb(var(--c-border))]">
+            <table className="w-full text-xs">
+              <thead><tr className="bg-[rgb(var(--c-bg))] border-b border-[rgb(var(--c-border))]">
+                {['Batch ID','Product','Qty','Field','Harvest','Grade','Status','Buyer','Actions'].map(h => <th key={h} className="px-3 py-2.5 text-left font-extrabold text-[10px] text-[rgb(var(--c-muted))] uppercase">{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {filtered.map((b,i) => (
+                  <tr key={b._id} className={`border-b border-[rgb(var(--c-border))] hover:bg-[rgb(var(--c-bg))] transition ${i%2===0?'':'bg-[rgb(var(--c-bg))]/30'}`}>
+                    <td className="px-3 py-3 font-mono text-[10px] font-bold text-blue-600">{b.batchId}</td>
+                    <td className="px-3 py-3 font-extrabold">{b.product}</td>
+                    <td className="px-3 py-3">{b.quantity} {b.unit}</td>
+                    <td className="px-3 py-3 text-[rgb(var(--c-muted))]">{b.fieldName}</td>
+                    <td className="px-3 py-3 text-[rgb(var(--c-muted))]">{b.harvestDate}</td>
+                    <td className="px-3 py-3"><Badge color="blue" size="xs">{b.qualityGrade}</Badge></td>
+                    <td className="px-3 py-3"><Badge color={STATUS_COLORS[b.status]||'gray'} dot size="xs">{b.status}</Badge></td>
+                    <td className="px-3 py-3 text-[rgb(var(--c-muted))]">{b.buyer||'—'}</td>
+                    <td className="px-3 py-3">
+                      <div className="flex gap-1">
+                        <button onClick={() => { setSelected(b); setDetailOpen(true); }} className="p-1 rounded hover:bg-blue-50 text-[rgb(var(--c-muted))] hover:text-blue-500 transition"><Eye className="w-3.5 h-3.5"/></button>
+                        <button onClick={() => toast.success(`QR generated for ${b.batchId}`)} className="p-1 rounded hover:bg-green-50 text-[rgb(var(--c-muted))] hover:text-green-500 transition"><QrCode className="w-3.5 h-3.5"/></button>
+                        {b.status==='active' && <button onClick={() => { setSelected(b); setRecallOpen(true); }} className="p-1 rounded hover:bg-red-50 text-[rgb(var(--c-muted))] hover:text-red-500 transition"><AlertTriangle className="w-3.5 h-3.5"/></button>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {filtered.length === 0 && <EmptyState icon="📦" title="No batches" message="Register your first produce batch." action={() => setCreateOpen(true)} actionLabel="New Batch"/>}
+          </div>
+        </div>
+      )}
+
+      {tab === 'timeline' && (
+        <div className="space-y-4">
+          {batches.map(b => (
+            <DataCard key={b._id} title={`Supply Chain — ${b.batchId}`} headerRight={<Badge color={STATUS_COLORS[b.status]||'gray'} size="sm">{b.product} · {b.status}</Badge>}>
+              <div className="flex items-center gap-2 overflow-x-auto pb-2">
+                {b.events?.map((ev,i) => (
+                  <div key={i} className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-col items-center text-center">
+                      <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/20 border-2 border-green-400 flex items-center justify-center text-lg">{EVENT_ICONS[ev.eventType]||'📋'}</div>
+                      <p className="text-[9px] font-bold capitalize mt-0.5 w-20">{ev.eventType}</p>
+                      <p className="text-[8px] text-[rgb(var(--c-muted))]">{ev.date}</p>
+                      {ev.actor && <p className="text-[8px] text-blue-600 truncate w-20">{ev.actor}</p>}
+                    </div>
+                    {i < b.events.length-1 && <div className="w-8 h-0.5 bg-green-400 shrink-0"/>}
+                  </div>
+                ))}
+              </div>
+              <Button size="xs" className="mt-3" onClick={() => toast.success('Event logged!')} icon={<Plus className="w-3 h-3"/>}>Add Event</Button>
+            </DataCard>
+          ))}
+        </div>
+      )}
+
+      {tab === 'qc' && (
+        <div className="space-y-5">
+          <DataCard title="Quality Parameters">
+            <div className="overflow-x-auto rounded-xl border border-[rgb(var(--c-border))]">
+              <table className="w-full text-xs">
+                <thead><tr className="bg-[rgb(var(--c-bg))] border-b border-[rgb(var(--c-border))]">
+                  {['Batch','Product','Grade','Moisture','Certifications','Pesticide','Status'].map(h => <th key={h} className="px-3 py-2 text-left font-extrabold text-[10px] text-[rgb(var(--c-muted))] uppercase">{h}</th>)}
+                </tr></thead>
+                <tbody>
+                  {batches.map(b => (
+                    <tr key={b._id} className="border-b border-[rgb(var(--c-border))] hover:bg-[rgb(var(--c-bg))]">
+                      <td className="px-3 py-3 font-mono text-[10px] text-blue-600">{b.batchId.slice(0,18)}...</td>
+                      <td className="px-3 py-3 font-bold">{b.product}</td>
+                      <td className="px-3 py-3"><Badge color="blue" size="xs">{b.qualityGrade||'—'}</Badge></td>
+                      <td className="px-3 py-3">{b.moistureContent ? `${b.moistureContent}%` : '—'}</td>
+                      <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{b.certifications?.map(c => <Badge key={c} color="green" size="xs">{c}</Badge>)}</div></td>
+                      <td className="px-3 py-3"><Badge color="green" size="xs">✅ Clean</Badge></td>
+                      <td className="px-3 py-3"><Badge color={STATUS_COLORS[b.status]||'gray'} dot size="xs">{b.status}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </DataCard>
+          <DataCard title="Quality Standards">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {[{std:'SON Grading Standards',pass:true,detail:'Graded per Nigerian Standards Organisation criteria'},{std:'GAP Certification',pass:true,detail:'Good Agricultural Practice maintained'},{std:'Pesticide MRL Compliance',pass:true,detail:'All tested batches within Maximum Residue Limits'},{std:'HACCP Food Safety',pass:false,detail:'Plan under review — documentation update required'},{std:'ISO 22000:2018',pass:true,detail:'Food safety management system certified'},{std:'Organic Certification',pass:false,detail:'Application submitted — pending inspection'}].map(s => (
+                <div key={s.std} className={`flex items-start gap-3 p-3.5 rounded-xl border ${s.pass?'border-green-200 bg-green-50 dark:bg-green-900/10':'border-amber-200 bg-amber-50 dark:bg-amber-900/10'}`}>
+                  <span className="text-lg">{s.pass?'✅':'⚠️'}</span>
+                  <div><p className="font-extrabold text-xs">{s.std}</p><p className="text-[10px] text-[rgb(var(--c-muted))]">{s.detail}</p></div>
+                </div>
+              ))}
+            </div>
+          </DataCard>
+        </div>
+      )}
+
+      {tab === 'blockchain' && (
+        <div className="space-y-5">
+          <AlertBanner type="info" title="Blockchain Traceability" message="Each batch is recorded as an immutable on-chain transaction. Consumers scan the QR code to verify origin and full supply chain history." dismissible/>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[['Verified',stats.verified,'purple'],['Pending',batches.length-stats.verified,'amber'],['Network','Ethereum','blue'],['Gas Used','0.012 ETH','teal']].map(([l,v,c]) => <StatCard key={l} label={l} value={v} color={c}/>)}
+          </div>
+          <DataCard title="Blockchain Transaction Log">
+            <div className="space-y-3">
+              {batches.map(b => (
+                <div key={b._id} className={`p-4 rounded-2xl border ${b.blockchain?.verified?'border-purple-200 bg-purple-50/30 dark:bg-purple-900/10':'border-dashed border-[rgb(var(--c-border))]'}`}>
+                  <div className="flex items-start justify-between mb-2">
+                    <div><p className="font-extrabold text-xs">{b.batchId}</p><p className="text-[10px] text-[rgb(var(--c-muted))]">{b.product} · {b.quantity} {b.unit} · {b.fieldName}</p></div>
+                    <Badge color={b.blockchain?.verified?'purple':'gray'} dot size="xs">{b.blockchain?.verified?'Verified':'Pending'}</Badge>
+                  </div>
+                  {b.blockchain?.verified ? (
+                    <div className="space-y-1 text-[10px]">
+                      <p className="font-mono text-purple-600 break-all">TX: {b.blockchain.hash}</p>
+                      <p className="text-[rgb(var(--c-muted))]">Network: {b.blockchain.network}</p>
+                      <button onClick={() => toast.success('Opening blockchain explorer...')} className="text-purple-600 font-bold hover:underline">View on Explorer</button>
+                    </div>
+                  ) : (
+                    <Button size="xs" onClick={() => recordOnChain(b._id)} icon={<Globe className="w-3 h-3"/>}>Record on Blockchain</Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </DataCard>
+        </div>
+      )}
+
+      {tab === 'analytics' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[['Avg Batch Size','1,406 kg','blue'],['On-Time Delivery','94%','green'],['Rejection Rate','1.2%','amber'],['Avg Shelf Life','18 days','teal']].map(([l,v,c]) => <StatCard key={l} label={l} value={v} color={c}/>)}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <DataCard title="Monthly Batch Volume">
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={[{month:'Jul',batches:4},{month:'Aug',batches:6},{month:'Sep',batches:5},{month:'Oct',batches:3}]}>
+                  <XAxis dataKey="month" tick={{fontSize:10,fill:'rgb(var(--c-muted))'}} axisLine={false} tickLine={false}/>
+                  <YAxis tick={{fontSize:10,fill:'rgb(var(--c-muted))'}} axisLine={false} tickLine={false}/>
+                  <Tooltip/><Bar dataKey="batches" name="Batches" fill="#22c55e" radius={[4,4,0,0]} barSize={24}/>
+                </BarChart>
+              </ResponsiveContainer>
+            </DataCard>
+            <DataCard title="Certification Coverage">
+              <div className="space-y-3 pt-2">
+                {[['GAP Certified',100,'green'],['Pesticide-Free',67,'teal'],['ISO 22000',100,'blue'],['Organic',0,'gray']].map(([l,v,c]) => (
+                  <div key={l}><div className="flex justify-between text-xs mb-1"><span className="text-[rgb(var(--c-muted))]">{l}</span><span className="font-bold">{v}%</span></div><ProgressBar value={v} max={100} color={c} height="h-2"/></div>
+                ))}
+              </div>
+            </DataCard>
+          </div>
+        </div>
+      )}
+
+      {/* MODALS */}
+      <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Register New Batch" size="xl">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <FormField label="Product" required><Input value={form.product} onChange={e => setF('product',e.target.value)} placeholder="e.g. Rice"/></FormField>
+            <FormField label="Variety"><Input value={form.variety} onChange={e => setF('variety',e.target.value)} placeholder="e.g. IR64 Parboiled"/></FormField>
+            <FormField label="Quantity" required><Input type="number" value={form.quantity} onChange={e => setF('quantity',e.target.value)} min="0" step="0.1"/></FormField>
+            <FormField label="Unit"><Select value={form.unit} onChange={e => setF('unit',e.target.value)}>{['kg','tonne','bag (50kg)','crate','bunch','litre'].map(u => <option key={u}>{u}</option>)}</Select></FormField>
+            <FormField label="Source Field" required><Input value={form.fieldName} onChange={e => setF('fieldName',e.target.value)} placeholder="e.g. Field X"/></FormField>
+            <FormField label="Quality Grade"><Select value={form.qualityGrade} onChange={e => setF('qualityGrade',e.target.value)}>{['A','B','C','Premium','Export'].map(g => <option key={g} value={g}>Grade {g}</option>)}</Select></FormField>
+            <FormField label="Harvest Date" required><Input type="date" value={form.harvestDate} onChange={e => setF('harvestDate',e.target.value)}/></FormField>
+            <FormField label="Processing Date"><Input type="date" value={form.processingDate} onChange={e => setF('processingDate',e.target.value)}/></FormField>
+            <FormField label="Moisture Content (%)"><Input type="number" value={form.moistureContent} onChange={e => setF('moistureContent',e.target.value)} min="0" max="100" step="0.1" suffix="%"/></FormField>
+            <FormField label="Grade Label"><Input value={form.grade} onChange={e => setF('grade',e.target.value)} placeholder="e.g. Grade A"/></FormField>
+          </div>
+          <FormField label="Notes"><Textarea value={form.notes} onChange={e => setF('notes',e.target.value)} rows={2}/></FormField>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</Button>
+            <Button onClick={handleCreate} loading={saving} icon={<Package className="w-4 h-4"/>}>Register Batch</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal isOpen={qrOpen} onClose={() => { setQrOpen(false); setScanResult(null); setScanValue(''); }} title="Scan / Lookup Batch" size="md">
+        <div className="space-y-4">
+          <div className="bg-[rgb(var(--c-bg))] rounded-xl p-6 flex flex-col items-center border-2 border-dashed border-[rgb(var(--c-border))]">
+            <QrCode className="w-16 h-16 text-[rgb(var(--c-muted))] mb-3"/>
+            <p className="text-xs text-[rgb(var(--c-muted))] text-center">Point camera at QR code or enter batch ID below</p>
+          </div>
+          <FormField label="Batch ID">
+            <div className="flex gap-2">
+              <Input value={scanValue} onChange={e => setScanValue(e.target.value)} placeholder="BATCH-XXXXX-XXXXXX" className="flex-1"/>
+              <Button onClick={handleScan} icon={<Search className="w-4 h-4"/>}>Lookup</Button>
+            </div>
+          </FormField>
+          {scanResult && (
+            <div className="p-4 bg-green-50 dark:bg-green-900/10 border border-green-200 rounded-2xl">
+              <p className="font-extrabold text-sm text-green-700 mb-2">Batch Found</p>
+              <div className="text-xs space-y-1">
+                <p><strong>Product:</strong> {scanResult.product} — {scanResult.variety}</p>
+                <p><strong>Qty:</strong> {scanResult.quantity} {scanResult.unit} · <strong>Field:</strong> {scanResult.fieldName}</p>
+                <p><strong>Harvested:</strong> {scanResult.harvestDate}</p>
+                {scanResult.blockchain?.verified && <p className="text-purple-600 font-bold">Blockchain Verified</p>}
+              </div>
+              <Button size="xs" className="mt-3" onClick={() => { setQrOpen(false); setSelected(scanResult); setDetailOpen(true); }}>View Full Record</Button>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <Modal isOpen={detailOpen} onClose={() => setDetailOpen(false)} title={selected?.batchId} subtitle={`${selected?.product} — ${selected?.variety}`} size="xl">
+        {selected && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge color={STATUS_COLORS[selected.status]||'gray'} dot size="sm">{selected.status}</Badge>
+              <Badge color="blue" size="sm">Grade {selected.qualityGrade}</Badge>
+              {selected.blockchain?.verified && <Badge color="purple" size="sm">Blockchain Verified</Badge>}
+              {selected.certifications?.map(c => <Badge key={c} color="green" size="sm">{c}</Badge>)}
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[['Quantity',`${selected.quantity} ${selected.unit}`,'blue'],['Field',selected.fieldName,'green'],['Harvested',selected.harvestDate,'amber'],['Moisture',selected.moistureContent ? `${selected.moistureContent}%` : 'N/A','teal']].map(([l,v,c]) => (
+                <div key={l} className="bg-[rgb(var(--c-bg))] rounded-xl p-3 text-center">
+                  <p className="text-[10px] text-[rgb(var(--c-muted))]">{l}</p>
+                  <p className={`text-sm font-extrabold text-${c}-600`}>{v}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs font-bold text-[rgb(var(--c-muted))] uppercase">Supply Chain Journey</p>
+            <div className="flex items-center gap-2 overflow-x-auto pb-2">
+              {selected.events?.map((ev,i) => (
+                <div key={i} className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-col items-center text-center">
+                    <div className="w-9 h-9 rounded-full bg-green-100 dark:bg-green-900/20 border-2 border-green-400 flex items-center justify-center text-base">{EVENT_ICONS[ev.eventType]}</div>
+                    <p className="text-[9px] font-bold capitalize mt-0.5 w-16">{ev.eventType}</p>
+                    <p className="text-[8px] text-[rgb(var(--c-muted))]">{ev.date}</p>
+                  </div>
+                  {i < selected.events.length-1 && <div className="w-6 h-0.5 bg-green-400 shrink-0"/>}
+                </div>
+              ))}
+            </div>
+            {selected.buyer && (
+              <div className="p-3 bg-[rgb(var(--c-bg))] rounded-xl">
+                <p className="text-[10px] font-bold text-[rgb(var(--c-muted))] mb-1">BUYER</p>
+                <p className="text-sm font-bold">{selected.buyer}</p>
+                {selected.saleDate && <p className="text-xs text-[rgb(var(--c-muted))]">Sold: {selected.saleDate} · ${selected.salePrice?.toLocaleString()}</p>}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <ConfirmDialog isOpen={recallOpen} onClose={() => setRecallOpen(false)} onConfirm={handleRecall} title="Issue Product Recall" message={`Recall batch ${selected?.batchId}? This notifies all stakeholders and cannot be undone.`} confirmLabel="Issue Recall" variant="danger"/>
+    </div>
+  );
+}
