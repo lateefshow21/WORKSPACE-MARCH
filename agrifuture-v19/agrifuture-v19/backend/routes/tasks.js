@@ -1,0 +1,12 @@
+const r = require('express').Router();
+const c = require('../controllers/taskController');
+const { protect, restrictTo } = require('../middlewares/auth');
+r.use(protect);
+r.get('/stats', c.getStats);
+r.patch('/bulk', c.bulkUpdate);
+r.patch('/reorder', c.reorderKanban);
+r.route('/').get(c.getTasks).post(c.createTask);
+r.route('/:id').patch(c.updateTask).delete(c.deleteTask);
+r.post('/:id/comments', c.addComment);
+r.patch('/:id/checklist', c.toggleChecklist);
+module.exports = r;
